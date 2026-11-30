@@ -40,7 +40,7 @@ parser.add_argument("-s", "--seed",
 parser.add_argument("-o", "--outPath", 
                     type=str, 
                     required=False, 
-                    default="../audit/",
+                    default="./audit/",
                     help="Output directory")
 
 parser.add_argument("--no-simulation",
@@ -67,7 +67,6 @@ def runSingle(outPath, signalType, signalStrength, persistence, vol, run, k, chi
         vol=vol
         )
 
-    #logging.info(f"START: {signalType} | s={signalStrength} | p={persistence} | v={vol} | k={k} | run={run}")   
     resultsDf = model.run(
         df=df,
         k=k,
@@ -93,16 +92,13 @@ def runSingle(outPath, signalType, signalStrength, persistence, vol, run, k, chi
     summary["threshold"] = k
     summary["run"] = run
     summary["seed"] = seedInt
-  
     summaryDf = pd.DataFrame([summary])
     log.dfToParquet(
-        path=outPath,
+        path= outPath / "simulationRunData/simulationMetrics",
         res=summaryDf,
-        name="../simulationSummary/summaryDf",
-        childSeed=f"seed{seedInt}"
+        name=f"{signalType}_s{signalStrength}_p{persistence}_v{vol}_k{k}_run{run}_seed{seedInt}_metrics"
     )
-
-
+    
     resultsDf["signalType"] = signalType
     resultsDf["signalStrength"] = signalStrength
     resultsDf["persistence"] = persistence
@@ -110,16 +106,14 @@ def runSingle(outPath, signalType, signalStrength, persistence, vol, run, k, chi
     resultsDf["threshold"] = k
     resultsDf["run"] = run
     resultsDf["seed"] = seedInt
-
     log.dfToParquet(
-        path=outPath,
+        path= outPath / "simulationRunData/simulationResults",
         res=resultsDf,
-        name="../simulationSummary/resultsDf",
-        childSeed=f"seed{seedInt}"
+        name=f"{signalType}_s{signalStrength}_p{persistence}_v{vol}_k{k}_run{run}_seed{seedInt}_result"
     )       
 
-    return summary, resultsDf
-
+    return summary 
+'''
 def checkSimulationFiles(runPath, seed):
     runPath = Path(runPath)
 
@@ -155,13 +149,14 @@ def simulationComplete(runPath):
         ]
 
     return bool(exitLines) and exitLines[-1] == "Exit Status: 0"
-
+'''
 def main(outPath):
     status = 0
     
     try:        
         logging.info(f"Tasks: {len(tasks)} | historicalObs: {config.HISTORICAL_OBS}")
-        
+
+        '''
         #CHECK
         if not args.simulation:
             if (
@@ -174,8 +169,9 @@ def main(outPath):
             raise FileNotFoundError(
                 "No matching completed simulation found."
             )
+        '''
         
-        
+
         logging.info(f"Started Parallel on {len(tasks)} tasks")
         parallelResults = Parallel(n_jobs=args.threads)(
             delayed(runSingle)(
@@ -191,56 +187,34 @@ def main(outPath):
             for (signalType, signalStrength, persistence, vol, run, k), childSeed in zip(tasks, childSeed)
         )
         logging.info(f"Finished Parallel on {len(tasks)} tasks")      
-        summaryList = [summary for summary, _ in parallelResults]
-        resultsDfList = [resultsDf for _, resultsDf in parallelResults]
-        
-        for df in resultsDfList:
-            meta = df.iloc[0]
-        
-            name = (
-                f"{meta['signalType']}_"
-                f"s{meta['signalStrength']}_"
-                f"p{meta['persistence']}_"
-                f"v{meta['vol']}_"
-                f"k{meta['threshold']}_"
-                f"run{meta['run']}_"
-                f"seed{meta['seed']}"
-            )       
-            log.dfToParquet(
-                path=outPath, 
-                res=df, 
-                name=name,
-                childSeed=''
-                )
-            
-        
-        summaryAgg = postProcess.summaryAgg(summaryList)
+
+        summaryAgg = postProcess.summaryAgg(parallelResults)
         log.dfToParquet(
-            path=outPath,
+            path= outPath / "simulationSummary",
             res=summaryAgg,
-            name="../simulationSummary/summaryAgg",
-            childSeed=f"seed{args.seed}"
+            name=f"summaryAgg_seed{args.seed}"
         )
 
         for facet in ("signalStrength", "persistence", "vol", "threshold"):
             plot.violinPlot(
                 summaryAgg=summaryAgg, 
                 facet=facet, 
-                outPath=outPath
+                outPath=outPath / "figures"
                 )
-        
         
         plot.ballonPlot(
             aggDf=summaryAgg, 
-            outPath=outPath
+            outPath=outPath / "figures"
             )
         
         plot.heatmapPlot(
             aggDf=summaryAgg,
-            outPath=outPath,
+            outPath=outPath / "figures",
             signalTypes = list(dict.fromkeys(task[0] for task in tasks))
             )
-        
+
+        '''
+        resultsDfList = [resultsDf for _, resultsDf in parallelResults]
         pathResultsAgg = postProcess.pathResultsAgg(resultsDfList)
         log.dfToParquet(
             path=outPath,
@@ -254,14 +228,11 @@ def main(outPath):
             pathResultsAgg=pathResultsAgg, 
             path=outPath
             )
-        
+        '''
         log.writeLogEnd(status)
         return status
     except:
         status = 1
-        outPath = log.makeOutPath(runId[:12])
-        log.configToJson(outPath)
-        log.writeLogStart(outPath, runId[:12])
         logging.exception("Pipeline failed")
         log.writeLogEnd(status)
         raise
@@ -272,19 +243,14 @@ if __name__ == "__main__":
     log.startRamMonitor(interval=5)
     tasks = simulate.getTasks() 
     
-    runId, runPath, childSeed = log.createRunId(
+    runId, outPath, childSeed = log.intiateRun(
         seed=args.seed, 
         outPath=args.outPath, 
         tasks=tasks
         )    
-    
-    outPath = log.makeOutPath(runId[:12])    
-    log.configToJson(outPath)
-    log.writeLogStart(outPath, runId)
-    log.setUpLogging()
-    
     try:
-        os.setpgrp()
+        if hasattr(os, "setpgrp"):
+            os.setpgrp()
         sys.exit(main(outPath))
     except Exception:
         logging.exception("Pipeline failed")  

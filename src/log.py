@@ -1,4 +1,5 @@
 from datetime import datetime
+from importlib.resources import path
 from pathlib import Path
 import threading
 import time
@@ -22,28 +23,32 @@ peakRamMb = 0
 logFile = None
 startTime = time.time()
 startDateTime = time.strftime("%Y-%m-%d %H:%M:%S")
-fileDateTime = time.strftime("%Y%m%d_%H%M%S")
 
-def createRunId(seed, outPath, tasks):
-    """Create unique run hash"""
+def intiateRun(seed, outPath, tasks):
+    """Intiate start of the run. Creates unique run hash based on config, starts RAM monitor, creates log file, and creates necessary directories."""
     seedSeq = np.random.SeedSequence(seed)
     childSeed = seedSeq.spawn(len(tasks))
         
     configDict = config.getConfig(seed)
     runId = config.configHash(configDict)
-        
-    runPath = Path(outPath) / runId[:12]
     
-    return runId, runPath, childSeed
+    jsonConfig = {
+        "runId": runId,
+        "config": configDict
+        }
+    
+    fileDateTime = time.strftime("%Y%m%d_%H%M%S")
+    outPath = Path(f"./{outPath}/{fileDateTime}_{runId[:12]}/simulation/")
+    
+    outPath.mkdir(parents=True, exist_ok=True)
+    
+    with open(f"{outPath}/config.json", "w") as f:
+        json.dump(jsonConfig, f, indent=2)
 
-def writeLogStart(path, runId):
-    """Begin run-level logging and tracking."""
+    #Begin run-level logging and tracking.
     global logFile
 
     updatePeakRam()
-
-    outPath = Path(path)
-    outPath.mkdir(parents=True, exist_ok=True)
 
     logFile = outPath / "logFile.txt"
     
@@ -57,6 +62,32 @@ def writeLogStart(path, runId):
     with open(logFile, "w") as f:
         f.write(logLine)
         
+    logging.basicConfig(
+        filename=logFile,
+        level=logging.INFO,
+        format="%(asctime)s - %(levelname)s - %(name)s - %(message)s"
+    )
+    logging.captureWarnings(True)
+    warnings.filterwarnings("always") 
+
+
+    #Create necessary directories
+    simulationMetrics = outPath / "simulationRunData/simulationMetrics"
+    simulationResults = outPath / "simulationRunData/simulationResults"
+    simulationSummary = outPath / "simulationSummary"
+    simulationFigures = outPath / "figures"
+
+    paths = [
+        simulationMetrics, 
+        simulationResults,
+        simulationSummary,
+        simulationFigures
+    ]
+    for path in paths:
+        path.mkdir(parents=True, exist_ok=True)
+  
+    return runId, outPath, childSeed
+     
 def writeLogEnd(status):
     """Write final run metadata to the log file."""
     updatePeakRam()
@@ -77,40 +108,7 @@ def writeLogEnd(status):
     
     with open(logFile, "a") as f:
         f.write(logEnd)
-    
-def setUpLogging():
-    """Configure Python logging to write to logFile."""
-    logging.basicConfig(
-        filename=logFile,
-        level=logging.INFO,
-        format="%(asctime)s - %(levelname)s - %(name)s - %(message)s"
-    )
-    logging.captureWarnings(True)
-    warnings.filterwarnings("always")
-'''
-def manualLogStart(process):
-    """Log the start time of a pipeline process."""
-    logStart = datetime.now()
-    logLine = (
-        f"{'=' * 85}\n"
-        f"Processs starting: {process} at {logStart:%Y-%m-%d %H:%M:%S}\n"
-        )
-    
-    with open(logFile, "a") as f:
-        f.write(logLine)
-        
-    return logStart 
 
-def manualLogEnd(logStart, process):
-    """Log the end and duration of a pipeline process."""
-    end = datetime.now() - logStart
-    logLine = (
-        f"Process finishing: {process}, total time: {str(end).split('.')[0]}\n"
-        )
-    
-    with open(logFile, "a") as f:
-        f.write(logLine)
-'''
 def totalRamMb():
     """Return total RAM usage (MB) of current process + all child processes."""
     process = psutil.Process(os.getpid())
@@ -124,7 +122,6 @@ def totalRamMb():
             continue
 
     return totalMb
-
 
 def updatePeakRam(ramLimitGb=10):
     """Update peak RAM usage and kill process group if limit is exceeded."""
@@ -144,7 +141,6 @@ def updatePeakRam(ramLimitGb=10):
     elif ramUsedMb > peakRamMb:
         peakRamMb = ramUsedMb
 
-
 def startRamMonitor(interval=2, ramLimitGb=10):
     """Start a daemon thread that monitors RAM usage."""
     def run():
@@ -154,55 +150,13 @@ def startRamMonitor(interval=2, ramLimitGb=10):
 
     thread = threading.Thread(target=run, daemon=True)
     thread.start()
-    
 
-def makeOutPath(runId):
-    """Build the output path for the current run."""
-    date = datetime.now().strftime("%Y%m%d")
-    outPath = Path(f"../audit/{fileDateTime}_{runId}/simulation/")
-    
-    return outPath
-
-def isSerializable(value):
-    try:
-        json.dumps(value)
-        return True
-    except (TypeError, OverflowError):
-        return False
-
-def configToJson(path):
-    """Save serialisable config attributes to JSON for auditing."""
-    outPath = Path(path)
-    outPath.mkdir(parents=True, exist_ok=True)
-    
-    attributes = {
-        key: value
-        for key, value in config.__dict__.items()
-        if not key.startswith("__") and isSerializable(value)
-    }
-
-    jsonConfig = {
-        "module_name": config.__name__,
-        "attributes": attributes
-    }
-
-    with open(f"{path}/config.json", "w") as f:
-        json.dump(jsonConfig, f, indent=2)
-        
-def dfToParquet(path, res, name, childSeed):
+def dfToParquet(path, res, name):
     """Save dataframes in Parquet foramt"""
-    outPath = Path(path) / "simulationResults"
-    outPath.mkdir(parents=True, exist_ok=True)
-    
-    summaryPath = Path(path) / "simulationSummary"
-    summaryPath.mkdir(parents=True, exist_ok=True)
-    
-    #res.to_parquet(outPath / f"{name}_{childSeed}.parquet", engine="pyarrow")
-    res.to_csv(outPath /f"{name}_{childSeed}.csv")
+    res.to_parquet(path / f"{name}.parquet", engine="pyarrow")
+    #res.to_csv(path /f"{name}.csv")
 
 def savePlot(path, fig, name):
-    outPath = Path(path) / "figures"
-    outPath.mkdir(parents=True, exist_ok=True)
-    
-    fig.write_html(outPath / name)
+    """Save plotly figures in HTML format"""
+    fig.write_html(path / name)
     

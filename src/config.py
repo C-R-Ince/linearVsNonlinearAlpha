@@ -2,17 +2,29 @@ import numpy as np
 import hashlib
 import json
 
+'''
 HISTORICAL_OBS = 5000
-SIGNAL_STRENGTH = [0.1, 0.3, 0.5, 0.7] #0.1, 1.0
-PERSISTENCE = [0.5, 0.9] #0.7,
-VOLATILITY = [0.3, 0.5, 0.7] #np.round(np.arange(0.1, 1.1, 0.5), 1)
-THRESHOLD = [0.2, 0.7] #0.5
-N_RUNS = 100
+SIGNAL_STRENGTH = [0.1, 0.3, 0.5, 0.7]
+PERSISTENCE = [0.3, 0.5, 0.7, 0.9]
+VOLATILITY = [0.3, 0.5, 0.7]
+THRESHOLD = [0.2, 0.5, 0.7]
+N_RUNS = 30
+STEP_SIZE = 100
+BACKTEST_WINDOW = 1000
+'''
+
+HISTORICAL_OBS = 5000
+SIGNAL_STRENGTH = [0.1, 0.7] 
+PERSISTENCE = [0.3, 0.9] 
+VOLATILITY = [0.3, 0.7]
+THRESHOLD = [0.2, 0.7] 
+N_RUNS = 2
+STEP_SIZE = 50
+BACKTEST_WINDOW = 1000
 
 MODELS = ("En", "Xgb")
 
-STEP_SIZE = 100
-BACKTEST_WINDOW = 1000
+
 
 COST_RATE = 0.001 
 

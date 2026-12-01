@@ -8,7 +8,7 @@ def getTasks():
     signalType = [
         "linear", "thresholdInteraction", "smoothNonlinear", "quadratic", "random"
         ]
-    
+    '''
     tasks = [
         (signalType, signalStrength, persistence, vol, run, k)
         for signalType in signalType
@@ -18,8 +18,8 @@ def getTasks():
         for k in config.THRESHOLD #0.5
         for run in range(config.N_RUNS)
     ]
-    
-    return tasks
+    '''
+    return signalType
 
 def dataGeneration(rng, historicalObs, signalType, signalStrength, persistence, vol):
     df = pd.DataFrame()

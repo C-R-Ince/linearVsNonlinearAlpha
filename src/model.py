@@ -1,21 +1,15 @@
 import numpy as np
 import pandas as pd
-import logging
 from sklearn.linear_model import ElasticNet
 from sklearn.pipeline import make_pipeline
 from sklearn.preprocessing import StandardScaler
 from sklearn.metrics import r2_score
-from sklearn.metrics import r2_score
 from xgboost import XGBRegressor
 
-import config
-import log
-
-
-def run(df, k, featureCols, models):
+def run(df, k, featureCols, models, backtestWindow, stepSize, modelParams, seed):
     resultsList = []
 
-    for trainDf, testDf in walkForwardIndex(df):
+    for trainDf, testDf in walkForwardIndex(df, backtestWindow, stepSize):
         X_train = trainDf[featureCols]
         X_test = testDf[featureCols]
         y_train = trainDf["returns"]
@@ -28,7 +22,9 @@ def run(df, k, featureCols, models):
                 task=task,
                 X_train=X_train,
                 y_train=y_train,
-                X_test=X_test
+                X_test=X_test,
+                modelParams=modelParams,
+                seed=seed
             )
 
             stepDf[f"pred{task}"] = preds
@@ -39,33 +35,38 @@ def run(df, k, featureCols, models):
 
     return resultsDf
 
-def walkForwardIndex(df):
-    for i in range(config.BACKTEST_WINDOW, len(df), config.STEP_SIZE):
+def walkForwardIndex(df, backtestWindow, stepSize):
+    for i in range(backtestWindow, len(df), stepSize):
         trainDf = df.iloc[:i]
-        testDf = df.iloc[i:i + config.STEP_SIZE]
+        testDf = df.iloc[i:i + stepSize]
 
         if len(trainDf) == 0 or len(testDf) == 0:
             continue
 
         yield trainDf, testDf
 
-def runModel(task, X_train, y_train, X_test):
+def runModel(task, X_train, y_train, X_test, modelParams, seed):
     if task == "En":
+        params = modelParams["En"]
+
         model = make_pipeline(
             StandardScaler(),
             ElasticNet(
-                alpha=0.01,
-                l1_ratio=0.5
+                alpha=params["alpha"],
+                l1_ratio=params["l1Ratio"]
             )
         )
+
     elif task == "Xgb":
+        params = modelParams["Xgb"]
+
         model = XGBRegressor(
-            n_estimators=300,
-            max_depth=5,
-            learning_rate=0.05,
-            subsample=0.8,
-            colsample_bytree=0.8,
-            random_state=42,
+            n_estimators=params["nEstimators"],
+            max_depth=params["maxDepth"],
+            learning_rate=params["learningRate"],
+            subsample=params["subsample"],
+            colsample_bytree=params["colsampleBytree"],
+            random_state=seed,
             n_jobs=1
         )
 

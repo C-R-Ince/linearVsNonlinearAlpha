@@ -9,7 +9,7 @@ import os
 import json
 import logging
 import warnings
-import pyarrow
+import shutil
 import numpy as np
 
 import config
@@ -24,26 +24,17 @@ logFile = None
 startTime = time.time()
 startDateTime = time.strftime("%Y-%m-%d %H:%M:%S")
 
-def intiateRun(seed, outPath, tasks):
+def startDefaultRun(outPath, configDict):
     """Intiate start of the run. Creates unique run hash based on config, starts RAM monitor, creates log file, and creates necessary directories."""
-    seedSeq = np.random.SeedSequence(seed)
-    childSeed = seedSeq.spawn(len(tasks))
-        
-    configDict = config.getConfig(seed)
     runId = config.configHash(configDict)
-    
-    jsonConfig = {
-        "runId": runId,
-        "config": configDict
-        }
-    
+    configDict["runId"] = runId
+
     fileDateTime = time.strftime("%Y%m%d_%H%M%S")
     outPath = Path(f"./{outPath}/{fileDateTime}_{runId[:12]}/simulation/")
-    
     outPath.mkdir(parents=True, exist_ok=True)
-    
-    with open(f"{outPath}/config.json", "w") as f:
-        json.dump(jsonConfig, f, indent=2)
+
+    with open(outPath / "config.json", "w") as f:
+        json.dump(configDict, f, indent=2)
 
     #Begin run-level logging and tracking.
     global logFile
@@ -54,7 +45,7 @@ def intiateRun(seed, outPath, tasks):
     
     logLine = (
         f"{'=' * 85}\n"
-        f"Start: {startDateTime}\n"
+        f"Start at: {startDateTime}\n"
         f"Hash ID: {runId}\n"
         f"{'=' * 85}\n"
     )
@@ -86,7 +77,46 @@ def intiateRun(seed, outPath, tasks):
     for path in paths:
         path.mkdir(parents=True, exist_ok=True)
   
-    return runId, outPath, childSeed
+    return outPath, configDict
+
+def startResumeRun(outPath, configDict):
+    """Intiate start of the run. Creates unique run hash based on config, starts RAM monitor, creates log file, and creates necessary directories."""
+    fileDateTime = time.strftime("%Y%m%d_%H%M%S")
+    #Begin run-level logging and tracking.
+    outPath = Path(outPath)
+    outPath = outPath / "simulation"
+    global logFile
+
+    updatePeakRam()
+    logFiles = list(outPath.glob("logFile*"))
+    latestLog = max(logFiles, key=os.path.getctime)
+    logFile = outPath / f"logFile_Resume{len(logFiles)}.txt"
+
+    shutil.copyfile(latestLog, logFile)
+    
+    logLine = (
+        f"{'=' * 85}\n"
+        f"{' ' * 85}\n"
+        f"{'=' * 85}\n"
+        f"{' ' * 85}\n"
+        f"{'=' * 85}\n"
+        f"Resumed at: {startDateTime}\n"
+        f"Hash ID: {configDict['runId']}\n"
+        f"{'=' * 85}\n"
+    )
+
+    with open(logFile, "a") as f:
+        f.write(logLine)
+        
+    logging.basicConfig(
+        filename=logFile,
+        level=logging.INFO,
+        format="%(asctime)s - %(levelname)s - %(name)s - %(message)s"
+    )
+    logging.captureWarnings(True)
+    warnings.filterwarnings("always") 
+   
+    return outPath
      
 def writeLogEnd(status):
     """Write final run metadata to the log file."""

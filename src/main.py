@@ -13,6 +13,7 @@ import logging
 import argparse
 from pathlib import Path
 
+import recovery
 import simulate
 import model
 import validation
@@ -33,57 +34,121 @@ parser.add_argument("-t", "--threads",
 parser.add_argument("-s", "--seed", 
                     type=int, 
                     required=False,
-                    default=42, 
+                    default=None, 
                     help="Global seed"
                     )
-
-parser.add_argument("-o", "--outPath", 
-                    type=str, 
-                    required=False, 
-                    default="./audit/",
-                    help="Output directory")
-
-parser.add_argument("--no-simulation",
-                    dest="simulation",
-                    action="store_false",
-                    default=True,
-                    help="Reuse an existing completed simulation")
 
 parser.add_argument("-p", "--portfolio",
                     required = False,
                     help = "Portfolio tickers")
 
+parser.add_argument("-o", "--outPath", 
+                    type=str, 
+                    required=False, 
+                    default=None,
+                    help="Output directory")
 
-def runSingle(outPath, signalType, signalStrength, persistence, vol, run, k, childSeed):
+group = parser.add_mutually_exclusive_group()
+group.add_argument("-c", "--configuration", 
+                    type=str, 
+                    required=False,
+                    default=None, 
+                    help="Path to existing configuration file")
+group.add_argument("-r", "--resume", 
+                    type=str, 
+                    required=False, 
+                    help="Directory of an interupted run, file name: YYYYMMDD_HHMMSS_hash")
+
+def runResume(resumePath):
+    outPath = Path(resumePath)
+    configDict = config.loadConfig(Path(resumePath) / "simulation/config.json")
+
+    if config.configHash(configDict) != configDict["runId"]:
+        raise ValueError("Configuration hash mismatch")
+
+    seed = configDict["seed"]
+    tasks = config.getTasks(configDict)
+    childSeed = config.createSeedSequence(seed, tasks)
+    taskSeedPairs = list(zip(tasks, childSeed))
+
+    outPath = log.startResumeRun(
+        outPath=outPath,
+        configDict=configDict
+    )
+    logging.info(f"Resuming run: {outPath}")
+    
+    missingTasks, completedTasks = recovery.checkpoint(
+        runPath=outPath,
+        tasks=tasks,
+        configDict=configDict
+    )
+
+    missingSet = set(missingTasks)
+
+    taskSeedPairs = [
+        (task, childSeed)
+        for task, childSeed in taskSeedPairs
+        if task in missingSet
+    ]
+
+    logging.info(f"Found {len(missingTasks)} missing tasks")
+
+    return outPath, configDict, tasks, taskSeedPairs, completedTasks
+
+def runConfiguration(configPath):
+        configDict = config.loadConfig(Path(configPath))
+        tasks = config.getTasks(configDict)
+        childSeed = config.createSeedSequence(configDict["seed"], tasks)
+
+        return configDict, tasks, childSeed
+
+def runDefault(seed):
+    signalTypes = simulate.getTasks() 
+    configDict = config.getConfig(
+        seed=seed,
+        SIGNAL_TYPE=signalTypes
+        )
+    tasks = config.getTasks(configDict)
+    childSeed = config.createSeedSequence(seed, tasks)
+
+    return configDict, tasks, childSeed
+
+def runSingle(outPath, signalType, signalStrength, persistence, vol, run, k, childSeed, configDict):
     rng = np.random.default_rng(childSeed)
     seedInt = childSeed.entropy
     
     df, featureCols = simulate.dataGeneration(
         rng=rng, 
-        historicalObs=config.HISTORICAL_OBS, 
+        historicalObs=configDict["historicalObs"], 
         signalType=signalType, 
         signalStrength=signalStrength, 
         persistence=persistence, 
         vol=vol
-        )
-
+    )
+    
     resultsDf = model.run(
         df=df,
         k=k,
         featureCols=featureCols,
-        models=config.MODELS
+        models=configDict["models"],
+        backtestWindow=configDict["backtestWindow"],
+        stepSize=configDict["stepSize"],
+        modelParams=configDict["modelParams"],
+        seed=configDict["seed"]
     )
     
     resultsDf = validation.buildResults(
         resultsDf=resultsDf,
         k=k,
-        models=config.MODELS
-        )
+        models=configDict["models"],
+        costRate=configDict["costRate"],
+        tradingRuleConfig=configDict["tradingRule"]
+    )
     
     summary = validation.buildSummary(
         resultsDf=resultsDf,
-        models=config.MODELS
-        )
+        models=configDict["models"]
+    )
     
     summary["signalType"] = signalType
     summary["signalStrength"] = signalStrength
@@ -113,67 +178,15 @@ def runSingle(outPath, signalType, signalStrength, persistence, vol, run, k, chi
     )       
 
     return summary 
-'''
-def checkSimulationFiles(runPath, seed):
-    runPath = Path(runPath)
 
-    for signalType, signalStrength, persistence, vol, run, k in tasks:
-        fileName = (
-            f"{signalType}"
-            f"_s{signalStrength}"
-            f"_p{persistence}"
-            f"_v{vol}"
-            f"_k{k}"
-            f"_run{run}"
-            f"_seed{seed}.parquet"
-        )
-
-        filePath = runPath / fileName
-
-        if not filePath.is_file() or filePath.stat().st_size == 0:
-            return False
-
-    return True
-
-def simulationComplete(runPath):
-    logFile = Path(runPath) / "logFile.txt" #This needs /simulation_date added to ever return true
-
-    if not logFile.is_file():
-        return False
-
-    with logFile.open("r") as f:
-        exitLines = [
-            line.strip()
-            for line in f
-            if line.startswith("Exit Status:")
-        ]
-
-    return bool(exitLines) and exitLines[-1] == "Exit Status: 0"
-'''
-def main(outPath):
+def main(runType, outPath, configDict, tasks, taskSeedPairs, completedTasks, threads):
     status = 0
     
-    try:        
-        logging.info(f"Tasks: {len(tasks)} | historicalObs: {config.HISTORICAL_OBS}")
+    try:
+        logging.info(f"Tasks: {len(taskSeedPairs)} | historicalObs: {configDict['historicalObs']}")
+        logging.info(f"Started Parallel on {len(taskSeedPairs)} tasks")
 
-        '''
-        #CHECK
-        if not args.simulation:
-            if (
-                checkSimulationFiles(outPath, args.seed)
-                and simulationComplete(runPath)
-            ):
-                logging.info(f"Reusing simulation: {runId[:12]}")
-                return runPath
-        
-            raise FileNotFoundError(
-                "No matching completed simulation found."
-            )
-        '''
-        
-
-        logging.info(f"Started Parallel on {len(tasks)} tasks")
-        parallelResults = Parallel(n_jobs=args.threads)(
+        parallelResults = Parallel(n_jobs=threads)(
             delayed(runSingle)(
                 outPath=outPath, 
                 signalType=signalType,
@@ -182,17 +195,38 @@ def main(outPath):
                 vol=vol,
                 run=run,
                 k=k,
-                childSeed=childSeed
+                childSeed=seed,
+                configDict=configDict
             )
-            for (signalType, signalStrength, persistence, vol, run, k), childSeed in zip(tasks, childSeed)
+            for (signalType, signalStrength, persistence, vol, run, k), seed in taskSeedPairs
         )
-        logging.info(f"Finished Parallel on {len(tasks)} tasks")      
+        logging.info(f"Finished Parallel on {len(taskSeedPairs)} tasks")      
 
+        #Need to load previous results if resuming a run
+        if runType == "resume" and len(completedTasks) > 0:
+            metricsPath = outPath / "simulationRunData" / "simulationMetrics"
+            for task in completedTasks:
+                signalType, signalStrength, persistence, vol, run, k = task
+                baseName = (
+                    f"{signalType}_"
+                    f"s{signalStrength}_"
+                    f"p{persistence}_"
+                    f"v{vol}_"
+                    f"k{k}_"
+                    f"run{run}_"
+                )
+                matches = list(metricsPath.glob(f"{baseName}*_metrics.parquet"))
+                if len(matches) != 1:
+                    raise ValueError(f"Expected exactly one metrics file for {baseName}, found {len(matches)}")
+
+                summaryDf = pd.read_parquet(matches[0])
+                parallelResults.append(summaryDf.to_dict(orient="records")[0])
+   
         summaryAgg = postProcess.summaryAgg(parallelResults)
         log.dfToParquet(
             path= outPath / "simulationSummary",
             res=summaryAgg,
-            name=f"summaryAgg_seed{args.seed}"
+            name=f"summaryAgg_seed{configDict['seed']}"
         )
 
         for facet in ("signalStrength", "persistence", "vol", "threshold"):
@@ -238,22 +272,40 @@ def main(outPath):
         raise
 
 if __name__ == "__main__":
-    
     args = parser.parse_args()
+    if args.resume is not None:
+        if args.seed is not None or args.outPath is not None:
+            parser.error("--resume cannot be combined with --seed or --outPath")
+    elif args.configuration is not None:
+        if args.seed is not None:
+            parser.error("--configuration cannot be combined with --seed")
+
+    if hasattr(os, "setpgrp"):
+        os.setpgrp()
     log.startRamMonitor(interval=5)
-    tasks = simulate.getTasks() 
-    
-    runId, outPath, childSeed = log.intiateRun(
-        seed=args.seed, 
-        outPath=args.outPath, 
-        tasks=tasks
-        )    
+
+    seed = args.seed if args.seed is not None else 42
+    outPath = Path(args.outPath) if args.outPath is not None else Path("./audit/")
     try:
-        if hasattr(os, "setpgrp"):
-            os.setpgrp()
-        sys.exit(main(outPath))
+        if args.resume is not None:
+            runType = "resume"
+            outPath, configDict, tasks, taskSeedPairs, completedTasks = runResume(args.resume)
+        else:
+            runType = "prevConfig" 
+            completedTasks = []
+            if args.configuration is not None:
+                configDict, tasks, childSeed = runConfiguration(args.configuration)
+            else:
+                runType = "default"
+                configDict, tasks, childSeed = runDefault(seed)
+                
+            outPath, configDict = log.startDefaultRun(
+                outPath=Path(outPath), 
+                configDict=configDict
+                )
+            taskSeedPairs = list(zip(tasks, childSeed))   
+    
+        sys.exit(main(runType, outPath, configDict, tasks, taskSeedPairs, completedTasks, args.threads))
     except Exception:
         logging.exception("Pipeline failed")  
         sys.exit(1)
-
-

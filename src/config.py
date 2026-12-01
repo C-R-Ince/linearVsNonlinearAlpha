@@ -2,35 +2,27 @@ import numpy as np
 import hashlib
 import json
 
-'''
-HISTORICAL_OBS = 5000
-SIGNAL_STRENGTH = [0.1, 0.3, 0.5, 0.7]
-PERSISTENCE = [0.3, 0.5, 0.7, 0.9]
-VOLATILITY = [0.3, 0.5, 0.7]
-THRESHOLD = [0.2, 0.5, 0.7]
-N_RUNS = 30
-STEP_SIZE = 100
-BACKTEST_WINDOW = 1000
-'''
+from pathlib import Path
+from itertools import product
 
 HISTORICAL_OBS = 5000
 SIGNAL_STRENGTH = [0.1, 0.7] 
 PERSISTENCE = [0.3, 0.9] 
 VOLATILITY = [0.3, 0.7]
 THRESHOLD = [0.2, 0.7] 
-N_RUNS = 2
+N_RUNS = 20
 STEP_SIZE = 50
 BACKTEST_WINDOW = 1000
 
 MODELS = ("En", "Xgb")
 
-
-
 COST_RATE = 0.001 
 
-def getConfig(seed):
+def getConfig(seed, SIGNAL_TYPE):
     return {
+        "runId": None,
         "seed": seed,
+        "signalType": SIGNAL_TYPE,
         "historicalObs": HISTORICAL_OBS,
         "signalStrength": SIGNAL_STRENGTH,
         "persistence": PERSISTENCE,
@@ -61,8 +53,13 @@ def getConfig(seed):
     }
     
 def configHash(configDict):
+    hashDict = {
+        k: v for k, v in configDict.items()
+        if k != "runId"
+    }
+
     configString = json.dumps(
-        configDict,
+        hashDict,
         sort_keys=True,
         separators=(",", ":")
     )
@@ -71,22 +68,26 @@ def configHash(configDict):
         configString.encode("utf-8")
     ).hexdigest()
     
+def loadConfig(configFile):
+    configPath = Path(configFile)
 
-'''
-# Elastic Net settings
-elasticNetParam = {
-  "type": "ElasticNetCV",
-  "sample_weight": {
-    "UPPER_WEIGHT": 0,
-    "LOWER_WEIGHT": -4
-  },
-  "l1_ratio_grid": [0.05, 0.1, 0.3, 0.5, 0.7, 0.9],
-  "TimeSeriesSplit": {
-    "n_splits": 5,
-    "gap": 6
-  },
-  "max_iter": 1000000
-}
-def getTimeCv():
-    return TimeSeriesSplit(n_splits=elasticNetParam["TimeSeriesSplit"]["n_splits"], gap=elasticNetParam["TimeSeriesSplit"]["gap"])
-'''
+    if configPath.is_dir():
+        configPath = configPath / "simulation" / "config.json"
+
+    with configPath.open("r") as f:
+        return json.load(f)
+
+def getTasks(configDict):
+    return list(product(
+        configDict["signalType"],
+        configDict["signalStrength"],
+        configDict["persistence"],
+        configDict["volatility"],
+        range(configDict["nRuns"]),
+        configDict["threshold"]
+    ))
+
+def createSeedSequence(seed, tasks):
+    seedSeq = np.random.SeedSequence(seed)
+    childSeed = seedSeq.spawn(len(tasks))
+    return childSeed

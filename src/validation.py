@@ -13,15 +13,19 @@ drawdown /
 alternative trading rules X
 '''
 
-def buildResults(resultsDf, k, models):
+def buildResults(resultsDf, k, models, costRate, tradingRuleConfig):
     for model in models:
         preds = resultsDf[f"pred{model}"].to_numpy()
         returns = resultsDf["returns"].to_numpy()
-    
-        positions = tradingRule(preds, k)
+
+        positions = tradingRule(
+            preds,
+            k,
+            minPeriods=tradingRuleConfig["minPeriods"]
+        )
         positionChange = np.diff(positions, prepend=0)
     
-        cost = config.COST_RATE * np.abs(positionChange)
+        cost = costRate * np.abs(positionChange)
     
         pnl = positions * returns
         pnlNet = pnl - cost

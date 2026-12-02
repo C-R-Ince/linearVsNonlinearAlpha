@@ -105,18 +105,17 @@ The `--resume` option instead continues an existing experiment in place, validat
 ## Output Structure (assuming default file path)
 ```txt
 ./audit/
-    └─── YYYYMMDD_HHMMSS_HASH/
-			│
-			└──── simulation /						                 # Folder containing all information after simulation
-					├─── figures /				                     # Figures plotted using the metrics of the synthetic data
-					├─── simulationRunData /			             # Folder containing outputs from individual simulation runs
-			 		│          ├─── simulationMetrics /              # Metrics of every combination of parameters, per run
-                    │          └─── simulationResults /              # Raw output of every combination of parameters, per run
-                    ├─── simulationSummary /                         # Contains aggregated data from all runs
-                    │          └─── summaryAgg_seed{seed}.parquet    # Table of aggregated metrics for each parameter combination 
-                    ├─── config.json                                 # JSON file that stores all configurable information at the time of running
-                    └─── logFile.txt                                 # Log file storing run date and time, wall clock time, error messages, and exit status. Will produce multiple if runs are resumed.
-
+└── YYYYMMDD_HHMMSS_HASH/
+    └── simulation/                                  # Folder containing all information after simulation
+        ├── config.json                              # JSON file that stores all configurable information at the time of running
+        ├── logFile.txt                              # Log file storing run date and time, wall clock time, error messages, and exit status
+        ├── logFile_Resume1.txt                      # Iterative logfile produced after `--resume` has been utilised
+        ├── figures/                                 # Figures plotted using the metrics of the synthetic data
+        ├── simulationRunData/                       # Folder containing outputs from individual simulation runs
+        │   ├── simulationMetrics/                   # Metrics of every combination of parameters, per run
+        │   └── simulationResults/                   # Raw output of every combination of parameters, per run
+        └── simulationSummary/                       # Contains aggregated data from all runs
+            └── summaryAgg_seed{seed}.parquet        # Table of aggregated metrics for each parameter combination                                                     
 ```
 
 ## Status

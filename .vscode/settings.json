@@ -1,0 +1,6 @@
+{
+    "diffEditor.wordWrap": "off"
+    "[markdown]": {
+        "editor.wordWrap": "off"
+    }
+}

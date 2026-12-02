@@ -42,7 +42,7 @@ parser.add_argument("-p", "--portfolio",
                     required = False,
                     help = "Portfolio tickers")
 
-parser.add_argument("-o", "--outPath", 
+parser.add_argument("-o", "--output", 
                     type=str, 
                     required=False, 
                     default=None,
@@ -274,7 +274,7 @@ def main(runType, outPath, configDict, tasks, taskSeedPairs, completedTasks, thr
 if __name__ == "__main__":
     args = parser.parse_args()
     if args.resume is not None:
-        if args.seed is not None or args.outPath is not None:
+        if args.seed is not None or args.output is not None:
             parser.error("--resume cannot be combined with --seed or --outPath")
     elif args.configuration is not None:
         if args.seed is not None:
@@ -285,7 +285,7 @@ if __name__ == "__main__":
     log.startRamMonitor(interval=5)
 
     seed = args.seed if args.seed is not None else 42
-    outPath = Path(args.outPath) if args.outPath is not None else Path("./audit/")
+    outPath = Path(args.output) if args.output is not None else Path("./audit/")
     try:
         if args.resume is not None:
             runType = "resume"
